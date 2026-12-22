@@ -1,7 +1,11 @@
 import json
+import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 
 EQUIVALENCE = Path(__file__).parents[3] / "rust" / "tests" / "equivalence.py"
@@ -65,3 +69,36 @@ def test_a_mismatched_request_body_fails(capsys):
     assert failures == ["config/ignored_path"]
     assert eq.judge(failures) == 1
     assert "  - config/ignored_path" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no SIGTERM handling on Windows")
+def test_sigterm_runs_the_cleanup():
+    script = """
+import os, signal, equivalence as eq
+eq.exit_on_sigterm()
+try:
+    os.kill(os.getpid(), signal.SIGTERM)
+finally:
+    os.kill(os.getpid(), signal.SIGTERM)
+    print("cleaned up")
+"""
+    run = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=EQUIVALENCE.parent,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert run.stdout == "cleaned up\n"
+    assert run.returncode == 128 + signal.SIGTERM
+
+
+def test_an_idle_mock_exits():
+    run = subprocess.run(
+        [sys.executable, str(EQUIVALENCE.parent / "mock_api.py"), "0"],
+        env={**os.environ, "IDLE_TIMEOUT": "0.1"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert "no request for 0.1s" in run.stderr
