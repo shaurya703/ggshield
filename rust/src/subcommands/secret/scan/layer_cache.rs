@@ -63,8 +63,8 @@ impl LayerCache {
 }
 
 /// Adds each layer to a `LayerCache` when its events end without a reported secret or a
-/// failed request, unless the layer is damaged. Ignored secrets and skipped files do not count, as in the Python
-/// ggshield.
+/// failed request, unless the layer is damaged. Ignored secrets and skipped files do not
+/// count, as in the Python ggshield.
 pub struct LayerCacheOutputHandler {
     layer_cache: LayerCache,
     /// The id of the layer whose events are handled, as long as nothing prevents it

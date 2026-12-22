@@ -37,6 +37,7 @@ pub use scan_cache::ScanCache;
 pub use scan_input::{InputItem, Layer, ScanInput, SubScan};
 pub use scannable::{
     ContentKind, Document, FileSection, Origin, ReportScan, Scannable, SkipReason, Skipped,
+    check_encoded_size,
 };
 pub use scanner::{ApiScanner, ScanEvent, ScanLimits, Scanned, Scanner, ScannerInfo};
 pub use secret::{

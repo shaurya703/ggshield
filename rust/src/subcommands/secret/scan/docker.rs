@@ -74,14 +74,20 @@ pub fn run(
             Cause::Failed("GitGuardian did not give the version of its secrets engine".into())
         })?;
     let layer_cache = LayerCache::load(&Locations::current().dir(Dir::Cache)?, engine_version);
-    let scanner = Scanner::Api(ApiScanner::new(api_client, &secret_scan_config));
+    let scanner = ApiScanner::new(api_client, &secret_scan_config);
 
     let image = DockerImage::open(&archive)?;
-    let input = DockerScan::new(image, exclusions, &layer_cache, directory.path());
+    let input = DockerScan::new(
+        image,
+        exclusions,
+        &layer_cache,
+        directory.path(),
+        scanner.limits().maximum_document_size,
+    );
     let output_handlers = (
         LayerCacheOutputHandler::new(layer_cache),
         output_handlers(&secret_scan_config, command.id, &input, &services.ui),
     );
     services.ui.heading("Scanning Docker config");
-    Pipeline::new(None).run(&scanner, input, output_handlers)
+    Pipeline::new(None).run(&Scanner::Api(scanner), input, output_handlers)
 }

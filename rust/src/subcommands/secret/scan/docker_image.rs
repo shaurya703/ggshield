@@ -17,7 +17,7 @@ use tar::{Archive, Entry, EntryType};
 use crate::error::{Cause, Error};
 use crate::scan_pipeline::{
     Exclusions, FileSection, InputItem, Layer, Origin, ReportScan, ScanInput, Scannable,
-    SkipReason, Skipped, is_binary,
+    SkipReason, Skipped, check_encoded_size, is_binary,
 };
 use crate::subcommands::secret::scan::layer_cache::LayerCache;
 use crate::utils::ascii_json::to_ascii_json;
@@ -33,10 +33,6 @@ const GZIP_MAGIC: [u8; 2] = [0x1F, 0x8B];
 
 /// The largest number of links between a name in the archive and its file.
 const MAX_LINKS: usize = 40;
-
-/// The largest sparse file that is scanned, in bytes. Its holes take no room in the
-/// layer, so its size has no other limit.
-const MAXIMUM_SPARSE_SIZE: u64 = 64 * 1024 * 1024;
 
 /// The build commands that make a layer worth a scan.
 static SCANNED_COMMAND: LazyLock<Regex> =
@@ -315,17 +311,21 @@ pub struct DockerScan {
     /// Where the content that the archive holds in another form is written: a gzipped
     /// layer and sparse files. The files of a layer replace those of the one before.
     temporary_directory: PathBuf,
+    /// The size limit of the scanner for a document, in bytes.
+    maximum_document_size: usize,
 }
 
 impl DockerScan {
     /// Returns the scan of `image` without the files that `exclusions` match and the
     /// layers of `layer_cache`. Gzipped layers are decompressed one at a time in
-    /// `temporary_directory`.
+    /// `temporary_directory`. Sparse files that the scanner would skip for its limit of
+    /// `maximum_document_size` bytes are not written there.
     pub fn new(
         mut image: DockerImage,
         exclusions: Exclusions,
         layer_cache: &LayerCache,
         temporary_directory: &Path,
+        maximum_document_size: usize,
     ) -> Self {
         for layer in &mut image.layers {
             layer.already_scanned = layer_cache.contains(&layer.id);
@@ -334,6 +334,7 @@ impl DockerScan {
             image,
             exclusions,
             temporary_directory: temporary_directory.to_path_buf(),
+            maximum_document_size,
         }
     }
 }
@@ -366,10 +367,11 @@ impl ScanInput for DockerScan {
             image,
             exclusions,
             temporary_directory,
+            maximum_document_size,
         } = self;
         let config = Scannable::text(origin(CONFIG_NAME.to_string(), None), image.config);
         let layers = image.layers.into_iter().flat_map(move |layer| {
-            match layer.items(&exclusions, &temporary_directory) {
+            match layer.items(&exclusions, &temporary_directory, maximum_document_size) {
                 Ok(items) => items.into_iter().map(Ok).collect(),
                 Err(source) => {
                     let id = layer.id;
@@ -390,6 +392,7 @@ impl ImageLayer {
         &self,
         exclusions: &Exclusions,
         temporary_directory: &Path,
+        maximum_document_size: usize,
     ) -> io::Result<Vec<InputItem>> {
         let start = InputItem::Layer(Layer {
             id: self.id.clone(),
@@ -424,6 +427,7 @@ impl ImageLayer {
                 expand_sparse(
                     &mut entry,
                     &temporary_directory.join(format!("sparse-{index}")),
+                    maximum_document_size,
                 )
             } else {
                 Ok(FileSection {
@@ -469,13 +473,14 @@ impl ImageLayer {
 }
 
 /// Writes the content of the sparse file `entry`, holes included, to the file `path` and
-/// returns it, or why it is skipped.
-fn expand_sparse(entry: &mut Entry<impl Read>, path: &Path) -> Result<FileSection, SkipReason> {
-    if entry.size() > MAXIMUM_SPARSE_SIZE {
-        return Err(SkipReason::TooLarge {
-            limit: MAXIMUM_SPARSE_SIZE as usize,
-        });
-    }
+/// returns it, or why it is skipped. A file that is too large for a document of
+/// `maximum_document_size` bytes is not written.
+fn expand_sparse(
+    entry: &mut Entry<impl Read>,
+    path: &Path,
+    maximum_document_size: usize,
+) -> Result<FileSection, SkipReason> {
+    check_encoded_size(entry.size(), maximum_document_size)?;
     let size = File::create(path)
         .and_then(|mut file| copy(entry, &mut file))
         .map_err(|error| SkipReason::Unreadable(error.to_string()))?;
@@ -623,12 +628,14 @@ mod tests {
     /// GIVEN an image without layers, or with a layer that is plain, gzipped, sparse,
     /// damaged after its first file, or there twice
     /// WHEN its items are read
-    /// THEN they are the config, then once the layer with its files, and the damage.
+    /// THEN they are the config, then once the layer with its files, and the damage. A
+    /// sparse file over the size limit is skipped before it is read.
     #[parameterized(
         no_layers = { &[], &[] },
         plain = { &[tar(&[("a", b"A"), ("b", b"B")])], &["layer", "/a=A", "/b=B"] },
         gzipped = { &[gzip(&tar(&[("a", b"A"), ("b", b"B")]))], &["layer", "/a=A", "/b=B"] },
         sparse = { &[tar(&[("a.sparse", b"A"), ("b", b"B")])], &["layer", "/a.sparse=A", "/b=B"] },
+        large_sparse = { &[tar(&[("a.sparse", &[b'A'; 4096]), ("b", b"B")])], &["layer", "too large", "/b=B"] },
         damaged = { &[damage(tar(&[("a", b"A"), ("b", b"B")]))], &["layer", "/a=A", "damaged"] },
         twice = { &[tar(&[("a", b"A")]), tar(&[("a", b"A")])], &["layer", "/a=A"] },
         no_file_to_scan = { &[tar(&[("bin/a", b"A")])], &[] },
@@ -663,6 +670,7 @@ mod tests {
             Exclusions::new([]).expect("no pattern"),
             &LayerCache::load(directory.path(), "2.1"),
             directory.path(),
+            1024,
         );
 
         let items: Vec<String> = scan
@@ -679,7 +687,11 @@ mod tests {
                     reason: SkipReason::Damaged(_),
                     ..
                 }) => "damaged".to_string(),
-                _ => panic!("a layer, a file or damage"),
+                InputItem::Skipped(Skipped {
+                    reason: SkipReason::TooLarge { limit: 1024 },
+                    ..
+                }) => "too large".to_string(),
+                _ => panic!("a layer, a file or a skipped file"),
             })
             .collect();
 

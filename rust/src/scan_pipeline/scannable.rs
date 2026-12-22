@@ -274,15 +274,22 @@ fn read_file(path: &Path, maximum_size: usize) -> Result<String, SkipReason> {
 /// Returns the text of `section`, or why it is skipped. A section over
 /// `MAX_ENCODING_RATIO` times `maximum_size` bytes is not read.
 fn read_file_section(section: &FileSection, maximum_size: usize) -> Result<String, SkipReason> {
-    if section.size > maximum_encoded_size(maximum_size) {
-        return Err(SkipReason::TooLarge {
-            limit: maximum_size,
-        });
-    }
+    check_encoded_size(section.size, maximum_size)?;
     let bytes = section
         .read()
         .map_err(|error| SkipReason::Unreadable(error.to_string()))?;
     decode_file(&bytes)
+}
+
+/// Fails if a file of `size` bytes is too large to be read, because its text cannot be
+/// within `maximum_size` bytes of UTF-8.
+pub fn check_encoded_size(size: u64, maximum_size: usize) -> Result<(), SkipReason> {
+    if size > maximum_encoded_size(maximum_size) {
+        return Err(SkipReason::TooLarge {
+            limit: maximum_size,
+        });
+    }
+    Ok(())
 }
 
 /// Returns the largest size in bytes of a file whose text can be within `maximum_size`
