@@ -28,14 +28,16 @@ pub use config::{
 };
 pub use decode::decode;
 pub use exclusions::Exclusions;
-pub use files::{Files, ListFilesMode};
+pub use files::{Files, ListFilesMode, is_binary};
 pub use output_handler::{
     OutputHandler, gitlab_webui_output_handlers, output_handlers, read_only_output_handlers,
 };
 pub use pipeline::{Pipeline, Summary};
 pub use scan_cache::ScanCache;
-pub use scan_input::{InputItem, ScanInput, SubScan};
-pub use scannable::{ContentKind, Document, Origin, ReportScan, Scannable, SkipReason, Skipped};
+pub use scan_input::{InputItem, Layer, ScanInput, SubScan};
+pub use scannable::{
+    ContentKind, Document, FileSection, Origin, ReportScan, Scannable, SkipReason, Skipped,
+};
 pub use scanner::{ApiScanner, ScanEvent, ScanLimits, Scanned, Scanner, ScannerInfo};
 pub use secret::{
     ExtendedMatch, IgnoreKind, IgnoreReason, MatchSpan, PatchLineNumbers, Secret, Vault,

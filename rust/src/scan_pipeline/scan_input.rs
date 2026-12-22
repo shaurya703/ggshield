@@ -44,6 +44,19 @@ pub enum InputItem {
     Skipped(Skipped),
     /// The start of a sub-scan. The scannables of the sub-scan follow it.
     SubScan(SubScan),
+    /// The start of a layer of a Docker image. The scannables of the layer follow it,
+    /// and are sent in requests of their own.
+    Layer(Layer),
+}
+
+/// A layer of a Docker image. The reports do not show it.
+#[derive(Debug, Clone)]
+pub struct Layer {
+    /// The digest of the uncompressed layer, such as `sha256:340e…`.
+    pub id: String,
+    /// Whether an earlier scan found the layer without secrets. No scannable follows
+    /// such a layer.
+    pub already_scanned: bool,
 }
 
 /// A scan within the command scan, such as the scan of one commit, as the reports
