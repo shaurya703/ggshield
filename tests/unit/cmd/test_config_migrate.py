@@ -1,8 +1,11 @@
+import stat
+import sys
 from copy import deepcopy
 from operator import itemgetter
 from pathlib import Path
 from typing import Any, Dict
 
+import pytest
 import yaml
 
 from ggshield.__main__ import cli
@@ -125,3 +128,21 @@ def test_config_migrate_cmd_with_config_path(cli_fs_runner):
         dct = yaml.safe_load(f)
     assert normalize_config_dict(dct) == normalize_config_dict(V2_CONFIG_DICT)
     assert Path("subdir/.gitguardian.yaml.old").read_text() == V1_CONFIG_CONTENT
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX file modes")
+def test_config_migrate_cmd_keeps_file_mode(cli_fs_runner):
+    """
+    GIVEN a config file only its owner can read
+    WHEN `ggshield config migrate` is called
+    THEN the new file and the backup are still readable by the owner only
+    """
+    config_path = Path(".gitguardian.yaml")
+    config_path.write_text(V1_CONFIG_CONTENT)
+    config_path.chmod(0o600)
+
+    result = cli_fs_runner.invoke(cli, ["config", "migrate"])
+    assert_invoke_ok(result)
+
+    assert stat.S_IMODE(config_path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(Path(".gitguardian.yaml.old").stat().st_mode) == 0o600

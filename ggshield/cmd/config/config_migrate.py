@@ -1,3 +1,4 @@
+import stat
 from typing import Any
 
 import click
@@ -31,6 +32,10 @@ def config_migrate_cmd(ctx: click.Context, **kwargs: Any) -> int:
     # while saving, the existing file is left untouched.
     new_path = config._config_path.with_name(config._config_path.name + ".new")
     config.user_config.save(new_path)
+    # The new file keeps the permissions of the one it replaces, plus the owner's
+    # write permission
+    mode = stat.S_IMODE(config._config_path.stat().st_mode)
+    new_path.chmod(mode | stat.S_IWUSR)
 
     old_path = config._config_path.with_name(config._config_path.name + ".old")
     config._config_path.rename(old_path)

@@ -1,4 +1,4 @@
-# Records current behavior that is not intended: a config that only its owner can read (0600) is replaced by a file that everyone can read (0644). The backup keeps the mode.
+# A config that only its owner can read (0600) stays readable by its owner only, as does the backup.
 command: [config, migrate]
 setup:
   - [chmod, '600', .gitguardian.yaml]
