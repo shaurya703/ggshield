@@ -13,13 +13,10 @@ def convert_v1_config_dict(
 
     # If data contains the old "api-url" key, turn it into an "instance" key,
     # but only if there is no "instance" key
-    try:
-        api_url = data.pop("api_url")
-    except KeyError:
-        pass
-    else:
-        if "instance" not in data:
-            data["instance"] = api_to_dashboard_url(api_url, warn=True)
+    api_url = data.pop("api_url", None)
+    # A key without a value counts as not set
+    if api_url is not None and "instance" not in data:
+        data["instance"] = api_to_dashboard_url(api_url, warn=True)
 
     if "all_policies" in data:
         deprecation_messages.append(

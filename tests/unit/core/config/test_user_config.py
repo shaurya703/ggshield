@@ -155,6 +155,19 @@ class TestUserConfig:
         ]
         assert config.secret.ignored_paths == {"/foo", "/bar"}
 
+    def test_load_v1_api_url_without_value(self, local_config_path):
+        """
+        GIVEN a version 1 config file with an `api_url` key without a value
+        WHEN we load it
+        THEN the key counts as not set
+        """
+        write_text(local_config_path, "version: 1\napi_url:\nexit_zero: true\n")
+
+        config, _ = UserConfig.load()
+
+        assert config.instance is None
+        assert config.exit_zero is True
+
     def test_load_mixed_versions(self, local_config_path, global_config_path):
         write_yaml(global_config_path, {"paths-ignore": ["v1path"]})
 
