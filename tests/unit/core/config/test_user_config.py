@@ -188,6 +188,22 @@ class TestUserConfig:
             IgnoredMatch(name="", match="dbca"),
         ]
 
+    def test_load_ignored_match_as_string(self, local_config_path):
+        """
+        GIVEN a version 2 config file with an ignored match written as a plain string
+        WHEN we try to load it
+        THEN a ParseError names the key, and does not show the value
+        """
+        write_yaml(
+            local_config_path,
+            {"version": 2, "secret": {"ignored_matches": ["s3cr3t-value"]}},
+        )
+
+        with pytest.raises(ParseError, match="secret.ignored_matches") as exc_info:
+            UserConfig.load()
+
+        assert "s3cr3t-value" not in str(exc_info.value)
+
     def test_config_options_inheritance(self, local_config_path, global_config_path):
         """
         GIVEN two config files (global and local)

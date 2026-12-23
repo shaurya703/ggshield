@@ -249,6 +249,7 @@ def _load_config_dict(
             _warn_about_dash_keys(config_path, dash_keys)
         _fix_ignore_known_secrets(dct)
         _fix_allow_self_signed(dct, config_path)
+        _check_ignored_matches(dct, config_path)
     elif config_version == 1:
         deprecation_messages.append(
             f"{config_path} uses a deprecated configuration file format."
@@ -285,6 +286,23 @@ def _fix_allow_self_signed(data: Dict[str, Any], config_path: Path) -> None:
             "Use 'insecure: true' instead."
         )
         data["insecure"] = insecure
+
+
+def _check_ignored_matches(data: Dict[str, Any], config_path: Path) -> None:
+    """Reject a match written as a plain value, which only the version 1 format
+    allowed. The value is not shown: it can be a secret."""
+    secret_dct = data.get("secret")
+    if not isinstance(secret_dct, dict):
+        return
+    entries = secret_dct.get("ignored_matches")
+    if not isinstance(entries, list):
+        return
+    for entry in entries:
+        if entry is not None and not isinstance(entry, dict):
+            raise ParseError(
+                f"{config_path}: every entry of secret.ignored_matches must be a "
+                "mapping with a `match` key and an optional `name` key."
+            )
 
 
 def _warn_about_dash_keys(config_path: Path, dash_keys: Set[str]) -> None:
